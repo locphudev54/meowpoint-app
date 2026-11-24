@@ -1,0 +1,43 @@
+import { PointStore } from "../services/point-store.js";
+
+class PointSettings extends HTMLElement {
+  static {
+    customElements.define("point-settings", PointSettings);
+  }
+
+  async loadData() {
+    return { pointSettings: await PointStore.loadSettings(this.meowApp) };
+  }
+
+  renderPage({ pointSettings }) {
+    const { buildHtml, bindAction } = this.meowApp;
+    this.innerHTML = buildHtml`
+      <s-page heading="Settings">
+        <s-link slot="breadcrumb-actions" href="/">Home</s-link>
+
+        <s-section heading="Earning and expiry">
+          <s-stack gap="base">
+            <s-text-field id="earn-rate-field" label="Points per 1 unit of currency" value="${pointSettings.earnRate}"></s-text-field>
+            <s-text-field id="expire-days-field" label="Points expire after (days)" details="0 means never" value="${pointSettings.expireDays}"></s-text-field>
+            <s-button id="save-button" variant="primary">Save</s-button>
+          </s-stack>
+        </s-section>
+      </s-page>
+    `;
+    bindAction("save-button", this.#saveSettings);
+  }
+
+  async #saveSettings() {
+    const pointSettings = {
+      earnRate: this.querySelector("#earn-rate-field").value,
+      expireDays: this.querySelector("#expire-days-field").value,
+    };
+    const errorText = PointStore.checkSettings(pointSettings);
+    if (errorText) {
+      shopify.toast.show(errorText, { isError: true });
+      return;
+    }
+    await PointStore.saveSettings(this.meowApp, pointSettings);
+    shopify.toast.show("Settings saved");
+  }
+}

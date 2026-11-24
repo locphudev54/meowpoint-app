@@ -2,8 +2,13 @@
   "name": "app",
   "private": true,
   "type": "module",
-  "workspaces": ["functions"],
+  "workspaces": [
+    "functions"
+  ],
   "scripts": {
-    "dev": "meowapps shopify app dev"
+    "dev": "cross-env FUNCTIONS_DISCOVERY_TIMEOUT=60 meowapps shopify app dev"
+  },
+  "devDependencies": {
+    "cross-env": "7.0.3"
   }
 }
