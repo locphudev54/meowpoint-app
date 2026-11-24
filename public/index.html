@@ -14,20 +14,24 @@
   <body>
     <s-app-nav>
       <s-link href="/settings">Settings</s-link>
+      <s-link href="/members">Members</s-link>
       <s-link href="/learn">Learn</s-link>
     </s-app-nav>
 
     <meow-app error-heading="Something went wrong">
       <meow-route route-path="/" page-tag="meow-index"></meow-route>
       <meow-route route-path="/settings" page-tag="point-settings"></meow-route>
+      <meow-route route-path="/members" page-tag="point-members"></meow-route>
       <meow-route route-path="/learn" page-tag="meow-guide"></meow-route>
       <meow-route route-path="/learn/:topicName" page-tag="meow-topic"></meow-route>
     </meow-app>
 
     <script type="module" src="/meowapps/meow-app.js"></script>
     <script type="module" src="/components/meow-note.js"></script>
+    <script type="module" src="/components/point-badge.js"></script>
     <script type="module" src="/pages/meow-index.js"></script>
     <script type="module" src="/pages/point-settings.js"></script>
+    <script type="module" src="/pages/point-members.js"></script>
     <script type="module" src="/pages/meow-guide.js"></script>
     <script type="module" src="/pages/meow-topic.js"></script>
   </body>
