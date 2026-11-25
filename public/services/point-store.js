@@ -15,6 +15,12 @@ export class PointStore {
   static #maxExpireDays = 730
   static #decimalPattern = /^\d+(\.\d+)?$/
   static #wholePattern = /^\d+$/
+  static #idPattern = /^\d{1,20}$/
+  static #signedPattern = /^-?\d+$/
+  static #maxDelta = 100_000
+  static #maxReason = 200
+  static #entryCount = 20
+  static #nameQuery = `query ($customerGid: ID!) { customer(id: $customerGid) { displayName } }`
 
   static async loadSettings(meowApp) {
     const savedSettings = await meowApp.readDoc(PointStore.settingsPath)
@@ -53,6 +59,65 @@ export class PointStore {
   static checkAnswer(adminAnswer) {
     if (!adminAnswer.errors) return
     throw new Error(adminAnswer.errors.map(adminError => adminError.message).join(', '))
+  }
+
+  static checkCustomerId(customerId) {
+    if (!PointStore.#idPattern.test(customerId)) throw new Error('This customer id is not valid.')
+  }
+
+  // The three loads do not depend on each other, so they run together.
+  static async loadMember(meowApp, customerId) {
+    PointStore.checkCustomerId(customerId)
+    const [nameAnswer, memberDoc, memberEntries] = await Promise.all([
+      meowApp.queryAdmin(PointStore.#nameQuery, { customerGid: `gid://shopify/Customer/${customerId}` }),
+      meowApp.readDoc(`${PointStore.membersPath}/${customerId}`),
+      meowApp.listDocs(`${PointStore.membersPath}/${customerId}/entries`, { newestCount: PointStore.#entryCount }),
+    ])
+    PointStore.checkAnswer(nameAnswer)
+    if (!nameAnswer.data.customer) throw new Error('This customer does not exist in your store.')
+    return {
+      displayName: nameAnswer.data.customer.displayName,
+      pointBalance: memberDoc?.pointBalance ?? 0,
+      memberEntries,
+    }
+  }
+
+  // Takes the raw field values. Returns an error text for each field, or null when that field is valid.
+  static checkAdjust({ pointDelta, adjustReason }) {
+    return {
+      pointError: PointStore.#checkDelta(pointDelta),
+      reasonError: PointStore.#checkReason(adjustReason),
+    }
+  }
+
+  static async adjustPoints(meowApp, customerId, { pointDelta, adjustReason }) {
+    const answer = await meowApp.callApi('/api/points/adjust', {
+      httpMethod: 'POST',
+      requestBody: {
+        customerId,
+        pointDelta: Number(String(pointDelta).trim()),
+        adjustReason: String(adjustReason).trim(),
+      },
+    })
+    return answer.pointBalance
+  }
+
+  static #checkDelta(pointDelta) {
+    const deltaText = String(pointDelta ?? '').trim()
+    if (!PointStore.#signedPattern.test(deltaText)) return 'Points must be a whole number, like 10 or -5.'
+    const deltaNumber = Number(deltaText)
+    if (deltaNumber === 0 || Math.abs(deltaNumber) > PointStore.#maxDelta) {
+      return `Points must not be 0 and must be at most ${PointStore.#maxDelta} either way.`
+    }
+    return null
+  }
+
+  static #checkReason(adjustReason) {
+    const reasonLength = String(adjustReason ?? '').trim().length
+    if (reasonLength < 1 || reasonLength > PointStore.#maxReason) {
+      return `Enter a reason of 1 to ${PointStore.#maxReason} characters.`
+    }
+    return null
   }
 
   // One page of customers after the cursor, with the balances of only those customers.
