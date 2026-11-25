@@ -7,7 +7,7 @@ name = "meow-points"
 
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
-scopes = "read_customers"
+scopes = "read_customers,read_orders"
 
 [access.admin]
 embedded_app_direct_api_access = true
@@ -17,6 +17,10 @@ redirect_urls = [ "https://shopify.dev/apps/default-app-home/api/auth" ]
 
 [webhooks]
 api_version = "2027-01"
+
+[[webhooks.subscriptions]]
+topics = [ "orders/paid" ]
+uri = "/api/webhooks/orders/paid"
 
 [build]
 include_config_on_deploy = true

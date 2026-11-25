@@ -18,7 +18,8 @@ class PointMembers extends HTMLElement {
   renderPage({ memberRows, pageSize, hasPrevious, hasNext }) {
     const { buildHtml, bindAction } = this.meowApp;
     const sizeOptions = PointStore.pageSizes.map(
-      (sizeOption) => buildHtml`<s-option value="${sizeOption}">${sizeOption} per page</s-option>`,
+      (sizeOption) =>
+        buildHtml`<s-option value="${sizeOption}">${sizeOption} per page</s-option>`,
     );
     const rowList = memberRows.map(
       (memberRow) => buildHtml`
@@ -45,10 +46,14 @@ class PointMembers extends HTMLElement {
     this.innerHTML = buildHtml`
       <s-page heading="Members">
         <s-link slot="breadcrumb-actions" href="/">Home</s-link>
+        <s-button slot="primary-action" id="reload-button">Reload</s-button>
 
-        <s-section padding="none">${memberTable}</s-section>
+        <s-section padding="none">
+          ${memberTable}
+        </s-section>
       </s-page>
     `;
+    bindAction("reload-button", this.#reloadMembers);
     if (memberRows.length) {
       bindAction("member-table", this.#showNext, "nextpage");
       bindAction("member-table", this.#showPrevious, "previouspage");
@@ -56,11 +61,23 @@ class PointMembers extends HTMLElement {
     }
   }
 
+  // Reads the first page again with the current limit, so new customers and new points show up.
+  async #reloadMembers() {
+    await this.#loadFirstPage(this.#pageSize);
+    this.renderPage(this.#readView());
+  }
+
   async #showNext() {
     const nextIndex = this.#pageIndex + 1;
     if (nextIndex >= this.#loadedPages.length) {
       const { endCursor } = this.#loadedPages[this.#pageIndex];
-      this.#loadedPages.push(await PointStore.loadMemberPage(this.meowApp, endCursor, this.#pageSize));
+      this.#loadedPages.push(
+        await PointStore.loadMemberPage(
+          this.meowApp,
+          endCursor,
+          this.#pageSize,
+        ),
+      );
     }
     this.#pageIndex = nextIndex;
     this.renderPage(this.#readView());
@@ -79,7 +96,9 @@ class PointMembers extends HTMLElement {
   }
 
   async #loadFirstPage(pageSize) {
-    this.#loadedPages = [await PointStore.loadMemberPage(this.meowApp, null, pageSize)];
+    this.#loadedPages = [
+      await PointStore.loadMemberPage(this.meowApp, null, pageSize),
+    ];
     this.#pageIndex = 0;
     this.#pageSize = pageSize;
   }

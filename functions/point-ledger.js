@@ -1,6 +1,21 @@
 import { MeowBackend } from 'meowapps/functions'
 
 export class PointLedger {
+  static #defaultSettings = { earnRate: 1, expireDays: 365 }
+  static #maxEarnRate = 100
+  static #maxExpireDays = 730
+
+  static async loadSettings(shopId) {
+    const settingsSnapshot = await MeowBackend.appDatabase.doc(`shops/${shopId}/integrations/points`).get()
+    const { earnRate, expireDays } = settingsSnapshot.data() ?? {}
+    const earnFlag = typeof earnRate === 'number' && earnRate > 0 && earnRate <= PointLedger.#maxEarnRate
+    const expireFlag = Number.isInteger(expireDays) && expireDays >= 0 && expireDays <= PointLedger.#maxExpireDays
+    return {
+      earnRate: earnFlag ? earnRate : PointLedger.#defaultSettings.earnRate,
+      expireDays: expireFlag ? expireDays : PointLedger.#defaultSettings.expireDays,
+    }
+  }
+
   static applyEntry(shopId, customerId, entryId, entryData) {
     const memberDoc = PointLedger.#locateMember(shopId, customerId)
     const entryDoc = memberDoc.collection('entries').doc(entryId)

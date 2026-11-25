@@ -1,50 +1,105 @@
-import { randomUUID } from 'node:crypto'
-import { MeowBackend } from 'meowapps/functions'
-import { PointLedger } from './point-ledger.js'
+import { randomUUID } from "node:crypto";
+import { MeowBackend } from "meowapps/functions";
+import { PointLedger } from "./point-ledger.js";
 
 export class PointRoutes {
-  static #idPattern = /^\d{1,20}$/
-  static #maxDelta = 100_000
-  static #maxReason = 200
-  static #customerQuery = 'query ($customerGid: ID!) { customer(id: $customerGid) { id } }'
+  static #idPattern = /^\d{1,20}$/;
+  static #maxDelta = 100_000;
+  static #maxReason = 200;
+  static #customerQuery =
+    "query ($customerGid: ID!) { customer(id: $customerGid) { id } }";
 
   static async adjustPoints(httpRequest, httpResponse, { shopId }) {
-    if (httpRequest.method !== 'POST') return httpResponse.status(405).json({ errorMessage: 'method not allowed' })
-    const requestBody = httpRequest.body ?? {}
-    const errorMessage = PointRoutes.#checkBody(requestBody)
-    if (errorMessage) return httpResponse.status(400).json({ errorMessage })
-    const { customerId, pointDelta } = requestBody
-    if (!await PointRoutes.#findCustomer(shopId, customerId)) {
-      return httpResponse.status(404).json({ errorMessage: 'customer not found' })
+    if (httpRequest.method !== "POST")
+      return httpResponse
+        .status(405)
+        .json({ errorMessage: "method not allowed" });
+    const requestBody = httpRequest.body ?? {};
+    const errorMessage = PointRoutes.#checkBody(requestBody);
+    if (errorMessage) return httpResponse.status(400).json({ errorMessage });
+    const { customerId, pointDelta } = requestBody;
+    if (!(await PointRoutes.#findCustomer(shopId, customerId))) {
+      return httpResponse
+        .status(404)
+        .json({ errorMessage: "customer not found" });
     }
-    const ledgerResult = await PointLedger.applyEntry(shopId, customerId, randomUUID(), {
-      entryKind: 'adjust',
+    const ledgerResult = await PointLedger.applyEntry(
+      shopId,
+      customerId,
+      randomUUID(),
+      {
+        entryKind: "adjust",
+        pointDelta,
+        adjustReason: requestBody.adjustReason.trim(),
+      },
+    );
+    if (!ledgerResult)
+      return httpResponse
+        .status(409)
+        .json({ errorMessage: "the balance cannot go below 0" });
+    httpResponse.status(200).json({ pointBalance: ledgerResult.pointBalance });
+  }
+
+  static async earnPoints(httpRequest, httpResponse, { shopId }) {
+    const {
+      id: orderId,
+      name: orderName,
+      total_price: totalPrice,
+      customer,
+    } = httpRequest.body ?? {};
+    const customerId = String(customer?.id ?? "");
+    if (
+      !PointRoutes.#idPattern.test(String(orderId ?? "")) ||
+      !PointRoutes.#idPattern.test(customerId)
+    ) {
+      return httpResponse
+        .status(200)
+        .json({ skipReason: "no order id or customer" });
+    }
+    const { earnRate } = await PointLedger.loadSettings(shopId);
+    const pointDelta = Math.floor(Number(totalPrice) * earnRate);
+    if (!Number.isSafeInteger(pointDelta) || pointDelta <= 0)
+      return httpResponse.status(200).json({ skipReason: "no points earned" });
+    await PointLedger.applyEntry(shopId, customerId, `paid-${orderId}`, {
+      entryKind: "earn",
       pointDelta,
-      adjustReason: requestBody.adjustReason.trim(),
-    })
-    if (!ledgerResult) return httpResponse.status(409).json({ errorMessage: 'the balance cannot go below 0' })
-    httpResponse.status(200).json({ pointBalance: ledgerResult.pointBalance })
+      orderName: typeof orderName === "string" ? orderName : null,
+    });
+    httpResponse.status(200).json({ pointDelta });
   }
 
   static #checkBody({ customerId, pointDelta, adjustReason }) {
-    if (typeof customerId !== 'string' || !PointRoutes.#idPattern.test(customerId)) {
-      return 'customerId must be a string of 1 to 20 digits'
+    if (
+      typeof customerId !== "string" ||
+      !PointRoutes.#idPattern.test(customerId)
+    ) {
+      return "customerId must be a string of 1 to 20 digits";
     }
-    if (!Number.isInteger(pointDelta) || pointDelta === 0 || Math.abs(pointDelta) > PointRoutes.#maxDelta) {
-      return `pointDelta must be a whole number other than 0, up to ${PointRoutes.#maxDelta} either way`
+    if (
+      !Number.isInteger(pointDelta) ||
+      pointDelta === 0 ||
+      Math.abs(pointDelta) > PointRoutes.#maxDelta
+    ) {
+      return `pointDelta must be a whole number other than 0, up to ${PointRoutes.#maxDelta} either way`;
     }
-    const reasonLength = typeof adjustReason === 'string' ? adjustReason.trim().length : 0
+    const reasonLength =
+      typeof adjustReason === "string" ? adjustReason.trim().length : 0;
     if (reasonLength < 1 || reasonLength > PointRoutes.#maxReason) {
-      return `adjustReason must be a string of 1 to ${PointRoutes.#maxReason} characters`
+      return `adjustReason must be a string of 1 to ${PointRoutes.#maxReason} characters`;
     }
-    return null
+    return null;
   }
 
   static async #findCustomer(shopId, customerId) {
-    const customerAnswer = await MeowBackend.queryAdmin(shopId, PointRoutes.#customerQuery, {
-      customerGid: `gid://shopify/Customer/${customerId}`,
-    })
-    if (customerAnswer.errors) throw new Error(JSON.stringify(customerAnswer.errors))
-    return Boolean(customerAnswer.data.customer)
+    const customerAnswer = await MeowBackend.queryAdmin(
+      shopId,
+      PointRoutes.#customerQuery,
+      {
+        customerGid: `gid://shopify/Customer/${customerId}`,
+      },
+    );
+    if (customerAnswer.errors)
+      throw new Error(JSON.stringify(customerAnswer.errors));
+    return Boolean(customerAnswer.data.customer);
   }
 }
