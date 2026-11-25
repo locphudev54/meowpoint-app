@@ -20,6 +20,8 @@ export class PointStore {
   static #maxDelta = 100_000
   static #maxReason = 200
   static #entryCount = 20
+  static #refusalPattern = /HTTP (\d+): (.+)$/
+  static #refusalCodes = ['400', '404', '409']
   static #nameQuery = `query ($customerGid: ID!) { customer(id: $customerGid) { displayName } }`
 
   static async loadSettings(meowApp) {
@@ -90,16 +92,23 @@ export class PointStore {
     }
   }
 
+  // Returns { pointBalance } on success, or { errorText } when the server refuses the change (400, 404, 409).
   static async adjustPoints(meowApp, customerId, { pointDelta, adjustReason }) {
-    const answer = await meowApp.callApi('/api/points/adjust', {
-      httpMethod: 'POST',
-      requestBody: {
-        customerId,
-        pointDelta: Number(String(pointDelta).trim()),
-        adjustReason: String(adjustReason).trim(),
-      },
-    })
-    return answer.pointBalance
+    try {
+      const adjustAnswer = await meowApp.callApi('/api/points/adjust', {
+        httpMethod: 'POST',
+        requestBody: {
+          customerId,
+          pointDelta: Number(String(pointDelta).trim()),
+          adjustReason: String(adjustReason).trim(),
+        },
+      })
+      return { pointBalance: adjustAnswer.pointBalance }
+    } catch (adjustError) {
+      const [, statusCode, errorMessage] = PointStore.#refusalPattern.exec(adjustError.message) ?? []
+      if (!PointStore.#refusalCodes.includes(statusCode)) throw adjustError
+      return { errorText: errorMessage.charAt(0).toUpperCase() + errorMessage.slice(1) }
+    }
   }
 
   static #checkDelta(pointDelta) {

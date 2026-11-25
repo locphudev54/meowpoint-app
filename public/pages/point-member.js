@@ -54,6 +54,9 @@ class PointMember extends HTMLElement {
       </s-page>
     `
     bindAction('apply-button', this.#applyPoints)
+    for (const fieldElement of this.querySelectorAll('#delta-field, #reason-field')) {
+      fieldElement.addEventListener('input', this.#clearError)
+    }
   }
 
   async #applyPoints() {
@@ -65,8 +68,16 @@ class PointMember extends HTMLElement {
     this.querySelector('#delta-field').error = pointError ?? ''
     this.querySelector('#reason-field').error = reasonError ?? ''
     if (pointError || reasonError) return
-    await PointStore.adjustPoints(this.meowApp, this.routeParams.customerId, pointForm)
+    const { errorText } = await PointStore.adjustPoints(this.meowApp, this.routeParams.customerId, pointForm)
+    if (errorText) {
+      this.querySelector('#delta-field').error = errorText
+      return
+    }
     shopify.toast.show('Points updated')
     this.renderPage(await this.loadData())
+  }
+
+  #clearError(inputEvent) {
+    inputEvent.currentTarget.error = ''
   }
 }
