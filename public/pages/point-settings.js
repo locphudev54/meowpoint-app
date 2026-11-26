@@ -6,10 +6,14 @@ class PointSettings extends HTMLElement {
   }
 
   async loadData() {
-    return { pointSettings: await PointStore.loadSettings(this.meowApp) };
+    const [pointSettings, planInfo] = await Promise.all([
+      PointStore.loadSettings(this.meowApp),
+      PointStore.loadPlan(this.meowApp),
+    ]);
+    return { pointSettings, planInfo };
   }
 
-  renderPage({ pointSettings }) {
+  renderPage({ pointSettings, planInfo }) {
     const { buildHtml, bindAction } = this.meowApp;
     this.innerHTML = buildHtml`
       <s-page heading="Settings">
@@ -20,6 +24,14 @@ class PointSettings extends HTMLElement {
             <s-text-field id="earn-rate-field" label="Points per 1 unit of currency" value="${pointSettings.earnRate}"></s-text-field>
             <s-text-field id="expire-days-field" label="Points expire after (days)" details="0 means never" value="${pointSettings.expireDays}"></s-text-field>
             <s-button id="save-button" variant="primary">Save</s-button>
+          </s-stack>
+        </s-section>
+
+        <s-section heading="Plan">
+          <s-stack gap="base">
+            <s-text>Current plan: ${planInfo.planName ?? "Free"}</s-text>
+            ${planInfo.planName ? "" : buildHtml`<s-text>${planInfo.earnCount} of ${planInfo.freeLimit} free orders used this month</s-text>`}
+            <s-button href="${planInfo.planUrl}" target="_top">${planInfo.planName ? "Change plan" : "Upgrade plan"}</s-button>
           </s-stack>
         </s-section>
       </s-page>

@@ -29,6 +29,12 @@ export class PointStore {
     return { ...PointStore.defaultSettings, ...savedSettings }
   }
 
+  // The plan comes from the server (it gates the feature). Only the plan page URL comes from the browser.
+  static async loadPlan(meowApp) {
+    const [quotaAnswer, { planUrl }] = await Promise.all([meowApp.callApi('/api/points/quota'), meowApp.readPlan()])
+    return { ...quotaAnswer, planUrl }
+  }
+
   // Takes the raw field values (strings or numbers). Returns an error text, or null when valid.
   static checkSettings(pointSettings) {
     const earnText = String(pointSettings.earnRate ?? '').trim()

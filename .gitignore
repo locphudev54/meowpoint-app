@@ -22,3 +22,6 @@ ui-debug.log
 Thumbs.db
 .vscode/
 .idea/
+
+# Local secrets for the functions emulator
+.secret.local

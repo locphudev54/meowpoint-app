@@ -56,16 +56,43 @@ export class PointRoutes {
         .status(200)
         .json({ skipReason: "no order id or customer" });
     }
-    const { earnRate } = await PointLedger.loadSettings(shopId);
+    const [{ earnRate }, planName] = await Promise.all([
+      PointLedger.loadSettings(shopId),
+      MeowBackend.getPlan(shopId),
+    ]);
     const pointDelta = Math.floor(Number(totalPrice) * earnRate);
     if (!Number.isSafeInteger(pointDelta) || pointDelta <= 0)
       return httpResponse.status(200).json({ skipReason: "no points earned" });
-    await PointLedger.applyEntry(shopId, customerId, `paid-${orderId}`, {
-      entryKind: "earn",
-      pointDelta,
-      orderName: typeof orderName === "string" ? orderName : null,
-    });
+    const ledgerResult = await PointLedger.applyEntry(
+      shopId,
+      customerId,
+      `paid-${orderId}`,
+      {
+        entryKind: "earn",
+        pointDelta,
+        orderName: typeof orderName === "string" ? orderName : null,
+      },
+      { quotaLimit: planName ? null : PointLedger.freeLimit },
+    );
+    if (ledgerResult.limitFlag)
+      return httpResponse
+        .status(200)
+        .json({ skipReason: "free order limit reached this month" });
     httpResponse.status(200).json({ pointDelta });
+  }
+
+  static async readQuota(httpRequest, httpResponse, { shopId }) {
+    if (httpRequest.method !== "GET")
+      return httpResponse
+        .status(405)
+        .json({ errorMessage: "method not allowed" });
+    const [planName, earnCount] = await Promise.all([
+      MeowBackend.getPlan(shopId),
+      PointLedger.loadEarnCount(shopId),
+    ]);
+    httpResponse
+      .status(200)
+      .json({ planName, earnCount, freeLimit: PointLedger.freeLimit });
   }
 
   static #checkBody({ customerId, pointDelta, adjustReason }) {
