@@ -6,7 +6,8 @@ export class PointLedger {
   static #maxEarnRate = 100;
   static #maxExpireDays = 730;
   static #monthLength = 7;
-  static freeLimit = 2;
+  static #dayLength = 24 * 60 * 60 * 1000;
+  static freeLimit = 500;
 
   static async loadSettings(shopId) {
     const settingsSnapshot = await MeowBackend.appDatabase
@@ -29,9 +30,24 @@ export class PointLedger {
     };
   }
 
+  static queuePath = "system/points/queue";
+
+  // The id is fixed per store and entry, so a replayed order can never queue a second expiry.
+  static locateQueue(shopId, entryId) {
+    return MeowBackend.appDatabase.doc(
+      `${PointLedger.queuePath}/${shopId}_${entryId}`,
+    );
+  }
+
   // entryOptions.quotaLimit is null when the store has a plan (no limit), or the free orders allowed per month.
+  // entryOptions.expireDays > 0 queues the expiry of a new earn entry, in the same transaction.
+  // entryOptions.clampFlag reduces a negative pointDelta so the balance stops at 0, and the entry stores the real change.
   static applyEntry(shopId, customerId, entryId, entryData, entryOptions = {}) {
-    const { quotaLimit = null } = entryOptions;
+    const {
+      quotaLimit = null,
+      expireDays = 0,
+      clampFlag = false,
+    } = entryOptions;
     const memberDoc = PointLedger.#locateMember(shopId, customerId);
     const entryDoc = memberDoc.collection("entries").doc(entryId);
     const quotaDoc = PointLedger.#locateQuota(shopId);
@@ -43,28 +59,37 @@ export class PointLedger {
         ledgerTransaction.get(quotaDoc),
       ]);
       const currentBalance = memberSnapshot.data()?.pointBalance ?? 0;
-      if (entrySnapshot.exists)
-        return { pointBalance: currentBalance, newFlag: false };
+      if (entrySnapshot.exists) return { pointBalance: currentBalance };
       const earnCount = PointLedger.#readEarnCount(
         quotaSnapshot.data(),
         usageMonth,
       );
       if (quotaLimit !== null && earnCount >= quotaLimit) {
-        return {
-          pointBalance: currentBalance,
-          newFlag: false,
-          limitFlag: true,
-        };
+        return { pointBalance: currentBalance, limitFlag: true };
       }
-      const pointBalance = currentBalance + entryData.pointDelta;
+      const clampedFlag = clampFlag && entryData.pointDelta < 0;
+      const pointBalance = clampedFlag
+        ? Math.max(0, currentBalance + entryData.pointDelta)
+        : currentBalance + entryData.pointDelta;
       if (pointBalance < 0) return null;
+      const pointDelta = pointBalance - currentBalance;
       const saveTime = Date.now();
       ledgerTransaction.set(memberDoc, { pointBalance, saveTime });
       ledgerTransaction.set(entryDoc, {
         ...entryData,
+        pointDelta,
         balanceAfter: pointBalance,
         saveTime,
       });
+      if (expireDays > 0 && entryData.entryKind === "earn") {
+        ledgerTransaction.set(PointLedger.locateQueue(shopId, entryId), {
+          shopId,
+          customerId,
+          entryId,
+          pointDelta,
+          expireTime: saveTime + expireDays * PointLedger.#dayLength,
+        });
+      }
       if (quotaLimit !== null) {
         ledgerTransaction.set(quotaDoc, {
           usageMonth,
@@ -79,7 +104,7 @@ export class PointLedger {
           );
         }
       }
-      return { pointBalance, newFlag: true };
+      return { pointBalance };
     });
   }
 

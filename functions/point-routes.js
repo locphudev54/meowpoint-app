@@ -56,7 +56,7 @@ export class PointRoutes {
         .status(200)
         .json({ skipReason: "no order id or customer" });
     }
-    const [{ earnRate }, planName] = await Promise.all([
+    const [{ earnRate, expireDays }, planName] = await Promise.all([
       PointLedger.loadSettings(shopId),
       MeowBackend.getPlan(shopId),
     ]);
@@ -72,7 +72,7 @@ export class PointRoutes {
         pointDelta,
         orderName: typeof orderName === "string" ? orderName : null,
       },
-      { quotaLimit: planName ? null : PointLedger.freeLimit },
+      { quotaLimit: planName ? null : PointLedger.freeLimit, expireDays },
     );
     if (ledgerResult.limitFlag)
       return httpResponse
