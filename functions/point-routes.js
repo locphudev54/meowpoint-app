@@ -81,6 +81,27 @@ export class PointRoutes {
     httpResponse.status(200).json({ pointDelta });
   }
 
+  static async readBalance(httpRequest, httpResponse, { shopId, customerId }) {
+    if (httpRequest.method !== "GET")
+      return httpResponse
+        .status(405)
+        .json({ errorMessage: "method not allowed" });
+    if (!customerId)
+      return httpResponse
+        .status(401)
+        .json({ errorMessage: "sign in to see your points" });
+    const pointBalance = await PointLedger.loadBalance(shopId, customerId);
+    httpResponse.status(200).json({ pointBalance });
+  }
+
+  static async redactCustomer(httpRequest, httpResponse, { shopId }) {
+    const customerId = String(httpRequest.body?.customer?.id ?? "");
+    if (PointRoutes.#idPattern.test(customerId)) {
+      await PointLedger.redactMember(shopId, customerId);
+    }
+    httpResponse.status(200).json({ customerId });
+  }
+
   static async readQuota(httpRequest, httpResponse, { shopId }) {
     if (httpRequest.method !== "GET")
       return httpResponse

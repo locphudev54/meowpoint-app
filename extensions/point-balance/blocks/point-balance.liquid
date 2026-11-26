@@ -1,0 +1,17 @@
+{% if customer %}
+  <point-balance proxy-path="/apps/points">
+    <span>{{ 'balanceBlock.balanceLabel' | t }}</span>
+    <strong data-balance-value>{{ 'balanceBlock.loadingText' | t }}</strong>
+  </point-balance>
+  <script src="{{ 'point-balance.js' | asset_url }}" defer></script>
+{% else %}
+  <a href="{{ routes.account_login_url }}">{{ 'balanceBlock.loginLink' | t }}</a>
+{% endif %}
+
+{% schema %}
+{
+  "name": "t:balanceBlock.blockName",
+  "target": "section",
+  "settings": []
+}
+{% endschema %}

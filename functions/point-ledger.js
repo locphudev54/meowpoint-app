@@ -108,6 +108,25 @@ export class PointLedger {
     });
   }
 
+  static async loadBalance(shopId, customerId) {
+    const memberSnapshot = await PointLedger.#locateMember(shopId, customerId).get();
+    return memberSnapshot.data()?.pointBalance ?? 0;
+  }
+
+  // Deletes the queue docs first, so the nightly job cannot write the member doc again.
+  // Every step is safe to repeat, so a failed webhook can be retried.
+  static async redactMember(shopId, customerId) {
+    const queueSnapshot = await MeowBackend.appDatabase
+      .collection(PointLedger.queuePath)
+      .where("shopId", "==", shopId)
+      .where("customerId", "==", customerId)
+      .get();
+    await Promise.all(queueSnapshot.docs.map((queueDoc) => queueDoc.ref.delete()));
+    await MeowBackend.appDatabase.recursiveDelete(
+      PointLedger.#locateMember(shopId, customerId),
+    );
+  }
+
   // The orders that earned points this calendar month (UTC). A new month starts again at 0.
   static async loadEarnCount(shopId) {
     const quotaSnapshot = await PointLedger.#locateQuota(shopId).get();

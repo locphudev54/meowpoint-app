@@ -10,7 +10,9 @@ export const { handleApi, proxyEmulator } = MeowBackend.createFunctions({
   '/api/points/expire-now': async (httpRequest, httpResponse) => httpResponse.status(200).json(await PointJobs.expirePoints()),
   '/api/points/adjust': PointRoutes.adjustPoints,
   '/api/points/quota': PointRoutes.readQuota,
+  '/api/proxy/balance': PointRoutes.readBalance,
   '/api/webhooks/orders/paid': PointRoutes.earnPoints,
+  '/api/webhooks/customers/redact': PointRoutes.redactCustomer,
 })
 
 export const expirePoints = MeowBackend.createSchedule(PointJobs.scheduleText, PointJobs.expirePoints, {
