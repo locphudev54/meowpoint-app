@@ -28,8 +28,12 @@ topics = [ "orders/paid" ]
 uri = "/api/webhooks/orders/paid"
 
 [[webhooks.subscriptions]]
-compliance_topics = [ "customers/redact" ]
-uri = "/api/webhooks/customers/redact"
+topics = [ "refunds/create" ]
+uri = "/api/webhooks/refunds/create"
+
+[[webhooks.subscriptions]]
+compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
+uri = "/api/webhooks/compliance"
 
 [build]
 include_config_on_deploy = true

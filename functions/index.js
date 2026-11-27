@@ -2,6 +2,7 @@ import { MeowBackend } from 'meowapps/functions'
 import { AppRoutes } from './app-routes.js'
 import { PointJobs } from './point-jobs.js'
 import { PointOutbox } from './point-outbox.js'
+import { PointPrivacy } from './point-privacy.js'
 import { PointRoutes } from './point-routes.js'
 
 export const { handleApi, proxyEmulator } = MeowBackend.createFunctions({
@@ -12,7 +13,8 @@ export const { handleApi, proxyEmulator } = MeowBackend.createFunctions({
   '/api/points/quota': PointRoutes.readQuota,
   '/api/proxy/balance': PointRoutes.readBalance,
   '/api/webhooks/orders/paid': PointRoutes.earnPoints,
-  '/api/webhooks/customers/redact': PointRoutes.redactCustomer,
+  '/api/webhooks/refunds/create': PointRoutes.removePoints,
+  '/api/webhooks/compliance': PointPrivacy.handleCompliance,
 })
 
 export const expirePoints = MeowBackend.createSchedule(PointJobs.scheduleText, PointJobs.expirePoints, {

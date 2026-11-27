@@ -6,6 +6,9 @@ export class PointRoutes {
   static #idPattern = /^\d{1,20}$/;
   static #maxDelta = 100_000;
   static #maxReason = 200;
+  static #refundQuery =
+    "query ($refundGid: ID!) { refund(id: $refundGid) { totalRefundedSet { shopMoney { amount } } order { legacyResourceId name totalPriceSet { shopMoney { amount } } customer { legacyResourceId } } } }";
+  static #centRate = 100;
   static #customerQuery =
     "query ($customerGid: ID!) { customer(id: $customerGid) { id } }";
 
@@ -94,12 +97,55 @@ export class PointRoutes {
     httpResponse.status(200).json({ pointBalance });
   }
 
-  static async redactCustomer(httpRequest, httpResponse, { shopId }) {
-    const customerId = String(httpRequest.body?.customer?.id ?? "");
-    if (PointRoutes.#idPattern.test(customerId)) {
-      await PointLedger.redactMember(shopId, customerId);
+  static async removePoints(httpRequest, httpResponse, { shopId }) {
+    const { admin_graphql_api_id: refundGid } = httpRequest.body ?? {};
+    const refundId = String(refundGid ?? "").split("/").at(-1);
+    if (!PointRoutes.#idPattern.test(refundId)) {
+      return httpResponse.status(200).json({ skipReason: "no refund id" });
     }
-    httpResponse.status(200).json({ customerId });
+    const refundAnswer = await MeowBackend.queryAdmin(
+      shopId,
+      PointRoutes.#refundQuery,
+      { refundGid },
+    );
+    if (refundAnswer.errors)
+      throw new Error(JSON.stringify(refundAnswer.errors));
+    const { totalRefundedSet, order } = refundAnswer.data.refund ?? {};
+    const customerId = order?.customer?.legacyResourceId ?? "";
+    if (!PointRoutes.#idPattern.test(customerId)) {
+      return httpResponse
+        .status(200)
+        .json({ skipReason: "no refund or customer" });
+    }
+    const earnEntry = await PointLedger.loadEntry(
+      shopId,
+      customerId,
+      `paid-${order.legacyResourceId}`,
+    );
+    if (!earnEntry)
+      return httpResponse.status(200).json({ skipReason: "no earned points" });
+    const refundCents = PointRoutes.#readCents(totalRefundedSet);
+    const totalCents = PointRoutes.#readCents(order.totalPriceSet);
+    const pointCount = Math.min(
+      earnEntry.pointDelta,
+      Math.floor((earnEntry.pointDelta * refundCents) / totalCents),
+    );
+    if (!Number.isSafeInteger(pointCount) || pointCount <= 0) {
+      return httpResponse.status(200).json({ skipReason: "no points to remove" });
+    }
+    const ledgerResult = await PointLedger.applyEntry(
+      shopId,
+      customerId,
+      `refund-${refundId}`,
+      {
+        entryKind: "refund",
+        pointDelta: -pointCount,
+        orderName: typeof order.name === "string" ? order.name : null,
+        sourceEntry: `paid-${order.legacyResourceId}`,
+      },
+      { clampFlag: true, lotEntry: `paid-${order.legacyResourceId}` },
+    );
+    httpResponse.status(200).json({ pointBalance: ledgerResult.pointBalance });
   }
 
   static async readQuota(httpRequest, httpResponse, { shopId }) {
@@ -136,6 +182,10 @@ export class PointRoutes {
       return `adjustReason must be a string of 1 to ${PointRoutes.#maxReason} characters`;
     }
     return null;
+  }
+
+  static #readCents(moneySet) {
+    return Math.round(Number(moneySet?.shopMoney?.amount) * PointRoutes.#centRate);
   }
 
   static async #findCustomer(shopId, customerId) {

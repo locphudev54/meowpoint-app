@@ -39,25 +39,36 @@ export class PointLedger {
     );
   }
 
+  static locateMember(shopId, customerId) {
+    return MeowBackend.appDatabase.doc(
+      `shops/${shopId}/integrations/points/members/${customerId}`,
+    );
+  }
+
   // entryOptions.quotaLimit is null when the store has a plan (no limit), or the free orders allowed per month.
   // entryOptions.expireDays > 0 queues the expiry of a new earn entry, in the same transaction.
   // entryOptions.clampFlag reduces a negative pointDelta so the balance stops at 0, and the entry stores the real change.
+  // entryOptions.lotEntry lowers the expiry lot of that earn entry by the requested points, or deletes it at 0, in the same transaction.
   static applyEntry(shopId, customerId, entryId, entryData, entryOptions = {}) {
     const {
       quotaLimit = null,
       expireDays = 0,
       clampFlag = false,
+      lotEntry = null,
     } = entryOptions;
-    const memberDoc = PointLedger.#locateMember(shopId, customerId);
+    const memberDoc = PointLedger.locateMember(shopId, customerId);
     const entryDoc = memberDoc.collection("entries").doc(entryId);
     const quotaDoc = PointLedger.#locateQuota(shopId);
+    const lotDoc = lotEntry ? PointLedger.locateQueue(shopId, lotEntry) : null;
     const usageMonth = PointLedger.#readMonth();
     return MeowBackend.appDatabase.runTransaction(async (ledgerTransaction) => {
-      const [memberSnapshot, entrySnapshot, quotaSnapshot] = await Promise.all([
-        ledgerTransaction.get(memberDoc),
-        ledgerTransaction.get(entryDoc),
-        ledgerTransaction.get(quotaDoc),
-      ]);
+      const [memberSnapshot, entrySnapshot, quotaSnapshot, lotSnapshot] =
+        await Promise.all([
+          ledgerTransaction.get(memberDoc),
+          ledgerTransaction.get(entryDoc),
+          ledgerTransaction.get(quotaDoc),
+          lotDoc ? ledgerTransaction.get(lotDoc) : null,
+        ]);
       const currentBalance = memberSnapshot.data()?.pointBalance ?? 0;
       if (entrySnapshot.exists) return { pointBalance: currentBalance };
       const earnCount = PointLedger.#readEarnCount(
@@ -90,6 +101,11 @@ export class PointLedger {
           expireTime: saveTime + expireDays * PointLedger.#dayLength,
         });
       }
+      if (lotSnapshot?.exists) {
+        const lotPoints = lotSnapshot.data().pointDelta + entryData.pointDelta;
+        if (lotPoints > 0) ledgerTransaction.update(lotDoc, { pointDelta: lotPoints });
+        else ledgerTransaction.delete(lotDoc);
+      }
       if (quotaLimit !== null) {
         ledgerTransaction.set(quotaDoc, {
           usageMonth,
@@ -109,22 +125,16 @@ export class PointLedger {
   }
 
   static async loadBalance(shopId, customerId) {
-    const memberSnapshot = await PointLedger.#locateMember(shopId, customerId).get();
+    const memberSnapshot = await PointLedger.locateMember(shopId, customerId).get();
     return memberSnapshot.data()?.pointBalance ?? 0;
   }
 
-  // Deletes the queue docs first, so the nightly job cannot write the member doc again.
-  // Every step is safe to repeat, so a failed webhook can be retried.
-  static async redactMember(shopId, customerId) {
-    const queueSnapshot = await MeowBackend.appDatabase
-      .collection(PointLedger.queuePath)
-      .where("shopId", "==", shopId)
-      .where("customerId", "==", customerId)
+  static async loadEntry(shopId, customerId, entryId) {
+    const entrySnapshot = await PointLedger.locateMember(shopId, customerId)
+      .collection("entries")
+      .doc(entryId)
       .get();
-    await Promise.all(queueSnapshot.docs.map((queueDoc) => queueDoc.ref.delete()));
-    await MeowBackend.appDatabase.recursiveDelete(
-      PointLedger.#locateMember(shopId, customerId),
-    );
+    return entrySnapshot.data() ?? null;
   }
 
   // The orders that earned points this calendar month (UTC). A new month starts again at 0.
@@ -133,12 +143,6 @@ export class PointLedger {
     return PointLedger.#readEarnCount(
       quotaSnapshot.data(),
       PointLedger.#readMonth(),
-    );
-  }
-
-  static #locateMember(shopId, customerId) {
-    return MeowBackend.appDatabase.doc(
-      `shops/${shopId}/integrations/points/members/${customerId}`,
     );
   }
 
